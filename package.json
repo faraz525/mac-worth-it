@@ -1,0 +1,22 @@
+{
+  "name": "mac-worth-it",
+  "version": "1.0.0",
+  "description": "Should I upgrade my Mac? A local dashboard that analyzes your Mac's utilization and gives a personalized upgrade verdict.",
+  "main": "src/server.js",
+  "bin": {
+    "mac-worth-it": "src/cli.js"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "collect": "node src/collector.js"
+  },
+  "keywords": ["macos", "upgrade", "performance", "dashboard"],
+  "author": "",
+  "license": "MIT",
+  "dependencies": {
+    "express": "^4.18.2"
+  },
+  "engines": {
+    "node": ">=16.0.0"
+  }
+}

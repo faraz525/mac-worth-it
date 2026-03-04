@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>mac-worth-it — Should I upgrade my Mac?</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+</head>
+<body>
+  <!-- Loading Screen -->
+  <div id="loading-screen" class="loading-screen">
+    <div class="loading-content">
+      <div class="loading-logo">🍎</div>
+      <div class="loading-title">mac-worth-it</div>
+      <div class="loading-sub">Analyzing your Mac...</div>
+      <div class="loading-bar">
+        <div class="loading-bar-fill"></div>
+      </div>
+      <div class="loading-steps">
+        <span id="loading-step">Reading system metrics</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Main App -->
+  <div id="app" class="app hidden">
+    <!-- Header -->
+    <header class="header">
+      <div class="header-inner">
+        <div class="header-brand">
+          <span class="brand-icon">🍎</span>
+          <span class="brand-name">mac-worth-it</span>
+        </div>
+        <div class="header-meta">
+          <span id="hostname" class="chip"></span>
+          <span id="chip-name" class="chip chip-accent"></span>
+          <span id="os-version" class="chip"></span>
+        </div>
+        <div class="header-actions">
+          <span id="last-updated" class="last-updated"></span>
+          <button id="refresh-btn" class="btn-refresh" title="Refresh metrics">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+              <path d="M23 4v6h-6M1 20v-6h6"/>
+              <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/>
+            </svg>
+            Refresh
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Verdict Banner -->
+    <div id="verdict-banner" class="verdict-banner hidden">
+      <div class="verdict-inner">
+        <div class="verdict-emoji" id="verdict-emoji"></div>
+        <div class="verdict-text">
+          <div class="verdict-headline" id="verdict-headline"></div>
+          <div class="verdict-sub" id="verdict-sub"></div>
+        </div>
+        <div class="verdict-score-wrap">
+          <div class="headroom-ring" id="headroom-ring">
+            <svg class="ring-svg" viewBox="0 0 120 120">
+              <circle class="ring-bg" cx="60" cy="60" r="50"/>
+              <circle class="ring-fill" id="ring-fill" cx="60" cy="60" r="50"
+                stroke-dasharray="314" stroke-dashoffset="314"/>
+            </svg>
+            <div class="ring-inner">
+              <div class="ring-value" id="ring-value">—</div>
+              <div class="ring-label">Headroom</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Dashboard Grid -->
+    <main class="dashboard">
+
+      <!-- Row 1: System Overview -->
+      <section class="card card-overview">
+        <div class="card-header">
+          <span class="card-icon">🖥️</span>
+          <h2 class="card-title">System Overview</h2>
+        </div>
+        <div class="overview-grid">
+          <div class="overview-stat">
+            <div class="stat-label">Model</div>
+            <div class="stat-value" id="hw-model">—</div>
+          </div>
+          <div class="overview-stat">
+            <div class="stat-label">Memory</div>
+            <div class="stat-value" id="hw-memory">—</div>
+          </div>
+          <div class="overview-stat">
+            <div class="stat-label">CPU Cores</div>
+            <div class="stat-value" id="hw-cores">—</div>
+          </div>
+          <div class="overview-stat">
+            <div class="stat-label">Uptime</div>
+            <div class="stat-value" id="hw-uptime">—</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- CPU Card -->
+      <section class="card card-cpu">
+        <div class="card-header">
+          <span class="card-icon">⚡</span>
+          <h2 class="card-title">CPU</h2>
+          <div class="card-badge" id="cpu-badge">0%</div>
+        </div>
+        <div class="gauge-wrap">
+          <canvas id="cpu-gauge" class="gauge-canvas" width="180" height="100"></canvas>
+        </div>
+        <div class="cpu-stats">
+          <div class="mini-stat">
+            <span class="mini-label">User</span>
+            <span class="mini-val" id="cpu-user">—</span>
+          </div>
+          <div class="mini-stat">
+            <span class="mini-label">System</span>
+            <span class="mini-val" id="cpu-sys">—</span>
+          </div>
+          <div class="mini-stat">
+            <span class="mini-label">Load (1m)</span>
+            <span class="mini-val" id="cpu-load">—</span>
+          </div>
+        </div>
+        <div class="sparkline-wrap">
+          <canvas id="cpu-history" height="50"></canvas>
+        </div>
+      </section>
+
+      <!-- Memory Card -->
+      <section class="card card-memory">
+        <div class="card-header">
+          <span class="card-icon">🧠</span>
+          <h2 class="card-title">Memory</h2>
+          <div class="card-badge" id="mem-badge">0%</div>
+        </div>
+        <div class="mem-bar-wrap">
+          <div class="mem-bar-track">
+            <div class="mem-bar-segment seg-wired" id="seg-wired" title="Wired"></div>
+            <div class="mem-bar-segment seg-active" id="seg-active" title="Active"></div>
+            <div class="mem-bar-segment seg-inactive" id="seg-inactive" title="Inactive"></div>
+            <div class="mem-bar-segment seg-compressed" id="seg-compressed" title="Compressed"></div>
+          </div>
+          <div class="mem-bar-labels">
+            <span class="mem-label-item"><span class="dot dot-wired"></span>Wired <b id="lbl-wired">—</b></span>
+            <span class="mem-label-item"><span class="dot dot-active"></span>Active <b id="lbl-active">—</b></span>
+            <span class="mem-label-item"><span class="dot dot-inactive"></span>Inactive <b id="lbl-inactive">—</b></span>
+            <span class="mem-label-item"><span class="dot dot-compressed"></span>Compressed <b id="lbl-compressed">—</b></span>
+          </div>
+        </div>
+        <div class="mem-bottom">
+          <div class="mem-stat-row">
+            <span>Pressure</span>
+            <span id="mem-pressure" class="highlight">—</span>
+          </div>
+          <div class="mem-stat-row">
+            <span>Swap Used</span>
+            <span id="mem-swap" class="highlight">—</span>
+          </div>
+          <div class="mem-stat-row">
+            <span>Total</span>
+            <span id="mem-total" class="highlight">—</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Disk Card -->
+      <section class="card card-disk">
+        <div class="card-header">
+          <span class="card-icon">💾</span>
+          <h2 class="card-title">Storage</h2>
+          <div class="card-badge" id="disk-badge">0%</div>
+        </div>
+        <div class="disk-donut-wrap">
+          <canvas id="disk-donut" width="150" height="150"></canvas>
+          <div class="disk-donut-center">
+            <div class="disk-used-label" id="disk-used-label">—</div>
+            <div class="disk-used-sub">used</div>
+          </div>
+        </div>
+        <div class="disk-stats">
+          <div class="mini-stat">
+            <span class="mini-label">Total</span>
+            <span class="mini-val" id="disk-total">—</span>
+          </div>
+          <div class="mini-stat">
+            <span class="mini-label">Available</span>
+            <span class="mini-val" id="disk-avail">—</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Thermal Card -->
+      <section class="card card-thermal">
+        <div class="card-header">
+          <span class="card-icon">🌡️</span>
+          <h2 class="card-title">Thermal</h2>
+          <div id="thermal-badge" class="card-badge badge-green">Cool</div>
+        </div>
+        <div class="thermal-grid">
+          <div class="thermal-stat" id="thermal-cpu-wrap">
+            <div class="thermal-icon">🔥</div>
+            <div class="thermal-label">CPU Temp</div>
+            <div class="thermal-val" id="thermal-cpu">—</div>
+          </div>
+          <div class="thermal-stat" id="thermal-gpu-wrap">
+            <div class="thermal-icon">🎮</div>
+            <div class="thermal-label">GPU Temp</div>
+            <div class="thermal-val" id="thermal-gpu">—</div>
+          </div>
+          <div class="thermal-stat">
+            <div class="thermal-icon">💨</div>
+            <div class="thermal-label">Fan Speed</div>
+            <div class="thermal-val" id="thermal-fan">—</div>
+          </div>
+          <div class="thermal-stat">
+            <div class="thermal-icon">🛡️</div>
+            <div class="thermal-label">State</div>
+            <div class="thermal-val" id="thermal-state">—</div>
+          </div>
+        </div>
+        <div class="thermal-note" id="thermal-note">
+          Run with <code>sudo</code> for detailed thermal data.
+        </div>
+      </section>
+
+      <!-- Battery Card -->
+      <section class="card card-battery" id="battery-card">
+        <div class="card-header">
+          <span class="card-icon">🔋</span>
+          <h2 class="card-title">Battery</h2>
+          <div class="card-badge" id="batt-badge">—</div>
+        </div>
+        <div class="battery-visual">
+          <div class="battery-shell">
+            <div class="battery-fill" id="battery-fill"></div>
+          </div>
+          <div class="battery-pct" id="battery-pct">—</div>
+        </div>
+        <div class="battery-stats">
+          <div class="mini-stat">
+            <span class="mini-label">Health</span>
+            <span class="mini-val" id="batt-health">—</span>
+          </div>
+          <div class="mini-stat">
+            <span class="mini-label">Cycles</span>
+            <span class="mini-val" id="batt-cycles">—</span>
+          </div>
+          <div class="mini-stat">
+            <span class="mini-label">Capacity</span>
+            <span class="mini-val" id="batt-cap">—</span>
+          </div>
+        </div>
+        <div class="battery-health-bar-wrap">
+          <div class="batt-hlabel">Battery Health</div>
+          <div class="batt-health-track">
+            <div class="batt-health-fill" id="batt-health-fill"></div>
+          </div>
+          <div class="batt-health-pct" id="batt-health-pct">—</div>
+        </div>
+      </section>
+
+      <!-- Top Processes -->
+      <section class="card card-processes">
+        <div class="card-header">
+          <span class="card-icon">📊</span>
+          <h2 class="card-title">Top Processes</h2>
+          <span class="card-sub">by CPU</span>
+        </div>
+        <div class="processes-list" id="processes-list">
+          <div class="proc-placeholder">Loading processes...</div>
+        </div>
+      </section>
+
+      <!-- Headroom Breakdown -->
+      <section class="card card-headroom">
+        <div class="card-header">
+          <span class="card-icon">📈</span>
+          <h2 class="card-title">Headroom Score</h2>
+          <span class="card-sub">how much runway you have</span>
+        </div>
+        <div class="headroom-breakdown" id="headroom-breakdown">
+          <!-- Filled by JS -->
+        </div>
+        <canvas id="headroom-chart" height="160"></canvas>
+      </section>
+
+      <!-- Comparison Panel -->
+      <section class="card card-comparison">
+        <div class="card-header">
+          <span class="card-icon">🆚</span>
+          <h2 class="card-title">vs. New Macs</h2>
+          <span class="card-sub">performance multipliers</span>
+        </div>
+        <div class="comparison-list" id="comparison-list">
+          <!-- Filled by JS -->
+        </div>
+      </section>
+
+      <!-- Verdict Card (detailed) -->
+      <section class="card card-verdict">
+        <div class="card-header">
+          <span class="card-icon">🏆</span>
+          <h2 class="card-title">The Verdict</h2>
+        </div>
+        <div class="verdict-detail" id="verdict-detail">
+          <!-- Filled by JS -->
+        </div>
+      </section>
+
+    </main>
+
+    <!-- Footer -->
+    <footer class="footer">
+      <span>mac-worth-it · All data stays local · Never phones home</span>
+      <span class="footer-sep">·</span>
+      <span>Open source on <a href="#" onclick="return false">GitHub</a></span>
+    </footer>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
