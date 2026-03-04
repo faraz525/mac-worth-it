@@ -25,7 +25,7 @@ npm install -g mac-worth-it
 mac-worth-it
 
 # Or clone and run locally
-git clone https://github.com/yourname/mac-worth-it
+git clone https://github.com/faraz525/mac-worth-it
 cd mac-worth-it
 npm install && npm start
 ```
