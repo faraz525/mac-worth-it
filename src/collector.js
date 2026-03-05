@@ -15,7 +15,7 @@ function ensureDataDir() {
   }
 }
 
-function collectMetrics() {
+function collectMetrics({ sudo = false } = {}) {
   return new Promise((resolve, reject) => {
     if (os.platform() !== 'darwin') {
       reject(new Error('mac-worth-it only works on macOS'));
@@ -24,7 +24,10 @@ function collectMetrics() {
 
     ensureDataDir();
 
-    execFile('bash', [COLLECT_SCRIPT], { timeout: 30000, maxBuffer: 1024 * 1024 }, (err, stdout, stderr) => {
+    const cmd = sudo ? 'sudo' : 'bash';
+    const args = sudo ? ['bash', COLLECT_SCRIPT] : [COLLECT_SCRIPT];
+
+    execFile(cmd, args, { timeout: 45000, maxBuffer: 1024 * 1024 }, (err, stdout, stderr) => {
       if (err) {
         console.error('Collection error:', err.message);
         // Try to return cached data if available

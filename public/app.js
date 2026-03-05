@@ -143,9 +143,15 @@ function renderAll(data) {
   renderThermal(metrics);
   renderBattery(metrics);
   renderProcesses(metrics);
+  renderHistorySummary(data.historySummary);
   renderHeadroom(comparison, history);
   renderComparison(comparison);
   renderVerdictDetail(comparison);
+
+  const monitorBadge = $('monitor-badge');
+  if (monitorBadge) {
+    monitorBadge.style.display = data.monitorRunning ? 'inline-flex' : 'none';
+  }
 
   // Show app, hide loading
   const loadingEl = $('loading-screen');
@@ -502,9 +508,15 @@ function renderHeadroom(comparison, history) {
       { label: 'Battery', key: 'battery' },
     ];
 
+    const summary = window._historySummary;
+
     container.innerHTML = items.map(({ label, key }) => {
       const val = breakdown[key] ?? 50;
       const color = scoreColor(val);
+      const histKey = key === 'thermal' || key === 'battery' ? null : key;
+      const histHtml = (summary && histKey && summary[histKey])
+        ? `<div class="hb-history">avg ${summary[histKey].avg}% &middot; peak ${summary[histKey].peak}%</div>`
+        : '';
       return `
         <div class="hb-row">
           <span class="hb-label">${label}</span>
@@ -512,6 +524,7 @@ function renderHeadroom(comparison, history) {
             <div class="hb-fill" style="width: ${val}%; background: ${color}"></div>
           </div>
           <span class="hb-val ${colorClassName(val)}">${val}</span>
+          ${histHtml}
         </div>`;
     }).join('');
   }
@@ -563,6 +576,11 @@ function renderHeadroom(comparison, history) {
       },
     });
   }
+}
+
+// ─── History Summary ──────────────────────────────────────────────────────────
+function renderHistorySummary(summary) {
+  window._historySummary = summary || null;
 }
 
 // ─── Comparison Panel ─────────────────────────────────────────────────────────

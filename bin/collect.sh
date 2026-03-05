@@ -16,6 +16,9 @@ command_exists() {
   command -v "$1" &>/dev/null
 }
 
+# Ensure bc outputs leading zero (e.g. .08 -> 0.08)
+fix_leading_dot() { echo "$1" | sed 's/^\./0./; s/^-\./-0./'; }
+
 # ─── Timestamp ───────────────────────────────────────────────────────────────
 TIMESTAMP=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
 
@@ -54,28 +57,38 @@ PAGES_COMPRESSED=$(parse_vm_stat "Pages occupied by compressor")
 PAGES_SPECULATIVE=$(parse_vm_stat "Pages speculative")
 
 calc_mem_gb() {
-  local pages=$1
-  echo "scale=2; $pages * $PAGE_SIZE / 1073741824" | bc 2>/dev/null || echo "0"
+  local pages=${1:-0}
+  local result
+  result=$(echo "scale=2; $pages * $PAGE_SIZE / 1073741824" | bc 2>/dev/null || echo "0")
+  fix_leading_dot "$result"
 }
 
-MEM_FREE_GB=$(calc_mem_gb "$PAGES_FREE")
+MEM_FREE_GB=$(calc_mem_gb "${PAGES_FREE:-0}")
 MEM_ACTIVE_GB=$(calc_mem_gb "$PAGES_ACTIVE")
 MEM_INACTIVE_GB=$(calc_mem_gb "$PAGES_INACTIVE")
 MEM_WIRED_GB=$(calc_mem_gb "$PAGES_WIRED")
 MEM_COMPRESSED_GB=$(calc_mem_gb "$PAGES_COMPRESSED")
 
-MEM_USED_GB=$(echo "scale=2; $MEM_TOTAL_GB - $MEM_FREE_GB" | bc 2>/dev/null || echo "0")
-MEM_PRESSURE_PCT=$(echo "scale=1; ($PAGES_ACTIVE + $PAGES_WIRED + $PAGES_COMPRESSED) * 100 / ($PAGES_FREE + $PAGES_ACTIVE + $PAGES_INACTIVE + $PAGES_WIRED + $PAGES_COMPRESSED + $PAGES_SPECULATIVE + 1)" | bc 2>/dev/null || echo "0")
+MEM_FREE_GB=${MEM_FREE_GB:-0}
+MEM_FREE_GB=$(fix_leading_dot "$MEM_FREE_GB")
+MEM_USED_GB=$(echo "scale=2; ${MEM_TOTAL_GB:-0} - ${MEM_FREE_GB:-0}" | bc 2>/dev/null || echo "0")
+MEM_USED_GB=$(fix_leading_dot "$MEM_USED_GB")
+MEM_PRESSURE_PCT=$(echo "scale=1; (${PAGES_ACTIVE:-0} + ${PAGES_WIRED:-0} + ${PAGES_COMPRESSED:-0}) * 100 / (${PAGES_FREE:-0} + ${PAGES_ACTIVE:-0} + ${PAGES_INACTIVE:-0} + ${PAGES_WIRED:-0} + ${PAGES_COMPRESSED:-0} + ${PAGES_SPECULATIVE:-0} + 1)" | bc 2>/dev/null || echo "0")
+MEM_PRESSURE_PCT=$(fix_leading_dot "$MEM_PRESSURE_PCT")
 
 # Swap
-SWAP_USED_MB=$(sysctl -n vm.swapusage 2>/dev/null | awk '{gsub(/M/,""); for(i=1;i<=NF;i++) if($i=="used:") print $(i+1)+0}' || echo "0")
+SWAP_USED_MB=$(sysctl -n vm.swapusage 2>/dev/null | awk '{gsub(/M/,""); for(i=1;i<=NF;i++) if($i=="used=" || $i=="used:") print $(i+1)+0}' || echo "0")
+SWAP_USED_MB=${SWAP_USED_MB:-0}
 
 # ─── CPU Usage ───────────────────────────────────────────────────────────────
 # Use top in batch mode for one sample
-TOP_OUT=$(top -l 2 -n 0 -s 1 2>/dev/null | tail -n 4 || echo "")
-CPU_USER=$(echo "$TOP_OUT" | awk '/CPU usage/ {gsub(/%/,""); print $3+0}' | tail -1 || echo "0")
-CPU_SYS=$(echo "$TOP_OUT" | awk '/CPU usage/ {gsub(/%/,""); print $5+0}' | tail -1 || echo "0")
-CPU_IDLE=$(echo "$TOP_OUT" | awk '/CPU usage/ {gsub(/%/,""); print $7+0}' | tail -1 || echo "0")
+TOP_OUT=$(top -l 2 -n 0 -s 1 2>/dev/null || echo "")
+CPU_USER=$(echo "$TOP_OUT" | awk '/CPU usage/ {gsub(/%/,""); print $3+0}' | tail -1)
+CPU_SYS=$(echo "$TOP_OUT" | awk '/CPU usage/ {gsub(/%/,""); print $5+0}' | tail -1)
+CPU_IDLE=$(echo "$TOP_OUT" | awk '/CPU usage/ {gsub(/%/,""); print $7+0}' | tail -1)
+CPU_USER=${CPU_USER:-0}
+CPU_SYS=${CPU_SYS:-0}
+CPU_IDLE=${CPU_IDLE:-0}
 CPU_USED=$(echo "scale=1; $CPU_USER + $CPU_SYS" | bc 2>/dev/null || echo "0")
 
 # Load averages
@@ -103,11 +116,25 @@ GPU_TEMP=""
 FAN_SPEED=""
 
 if command_exists powermetrics && [ "$(id -u)" = "0" ]; then
-  PM_OUT=$(timeout 3 powermetrics --samplers smc,thermal -n 1 -i 500 2>/dev/null || echo "")
-  CPU_TEMP=$(echo "$PM_OUT" | grep -i "CPU die temperature" | awk '{print $NF}' | tr -d 'C' | head -1 || echo "")
-  GPU_TEMP=$(echo "$PM_OUT" | grep -i "GPU die temperature" | awk '{print $NF}' | tr -d 'C' | head -1 || echo "")
-  FAN_SPEED=$(echo "$PM_OUT" | grep -i "Fan" | awk '{print $NF}' | head -1 || echo "")
-  THERMAL_LEVEL=$(echo "$PM_OUT" | grep -i "thermal level" | awk '{print $NF}' | head -1 || echo "nominal")
+  # macOS doesn't have `timeout` — use a background process with kill
+  PM_OUT=""
+  PM_TMPFILE=$(mktemp /tmp/mac-worth-it-pm.XXXXXX)
+  powermetrics --samplers thermal -n 1 -i 1000 > "$PM_TMPFILE" 2>/dev/null &
+  PM_PID=$!
+  ( sleep 5 && kill "$PM_PID" 2>/dev/null ) &
+  KILL_PID=$!
+  wait "$PM_PID" 2>/dev/null
+  kill "$KILL_PID" 2>/dev/null
+  wait "$KILL_PID" 2>/dev/null
+  PM_OUT=$(cat "$PM_TMPFILE" 2>/dev/null || echo "")
+  rm -f "$PM_TMPFILE"
+
+  if [ -n "$PM_OUT" ]; then
+    CPU_TEMP=$(echo "$PM_OUT" | grep -i "CPU die temperature" | awk '{print $NF}' | tr -d 'C' | head -1 || echo "")
+    GPU_TEMP=$(echo "$PM_OUT" | grep -i "GPU die temperature" | awk '{print $NF}' | tr -d 'C' | head -1 || echo "")
+    FAN_SPEED=$(echo "$PM_OUT" | grep -i "Fan" | awk '{print $NF}' | head -1 || echo "")
+    THERMAL_LEVEL=$(echo "$PM_OUT" | grep -i "thermal level" | awk '{print $NF}' | head -1 || echo "nominal")
+  fi
 fi
 
 # Try ioreg for thermal pressure
@@ -130,7 +157,9 @@ if [ -n "$BATT_OUT" ]; then
   BATT_CAPACITY=$(echo "$BATT_OUT" | awk -F': ' '/Full Charge Capacity/{print $2+0}' | head -1 || echo "")
   BATT_DESIGN=$(echo "$BATT_OUT" | awk -F': ' '/Design Capacity/{print $2+0}' | head -1 || echo "")
   BATT_CHARGING=$(echo "$BATT_OUT" | awk -F': ' '/Charging/{print $2}' | xargs | head -1 || echo "")
-  BATT_AC=$(pmset -g batt 2>/dev/null | grep -c "AC Power" || echo "0")
+  BATT_AC_RAW=$(pmset -g batt 2>/dev/null | grep -c "AC Power" || echo "0")
+  BATT_AC=$(echo "$BATT_AC_RAW" | head -1 | tr -d '[:space:]')
+  BATT_AC=${BATT_AC:-0}
 
   if [ -n "$BATT_PERCENT" ]; then
     BATT_HEALTH_PCT=""
@@ -158,7 +187,7 @@ fi
 # ─── Top Processes ───────────────────────────────────────────────────────────
 # Get top 10 processes by CPU
 PROCS_JSON="[]"
-PS_OUT=$(ps aux 2>/dev/null | sort -rk3 | head -11 | tail -10 || echo "")
+PS_OUT=$(ps aux 2>/dev/null | tail -n +2 | sort -rk3 | head -10 || echo "")
 
 if [ -n "$PS_OUT" ]; then
   PROCS_JSON="["
@@ -187,7 +216,12 @@ GPU_VRAM=$(system_profiler SPDisplaysDataType 2>/dev/null | awk -F': ' '/VRAM/{p
 GPU_CORES=$(system_profiler SPHardwareDataType 2>/dev/null | awk -F': ' '/Total Number of Cores/{print $2}' | head -1 | xargs || echo "unknown")
 
 # ─── Network (optional quick check) ─────────────────────────────────────────
-UPTIME_SECS=$(sysctl -n kern.boottime 2>/dev/null | awk -F'[= ,}]' '{print $6}' | xargs -I{} sh -c 'echo $(($(date +%s) - {}))' 2>/dev/null || echo "0")
+BOOT_TIME=$(sysctl -n kern.boottime 2>/dev/null | awk '{gsub(/[^0-9 ]/,""); print $1}' || echo "")
+if [ -n "$BOOT_TIME" ] && [ "$BOOT_TIME" -gt 0 ] 2>/dev/null; then
+  UPTIME_SECS=$(( $(date +%s) - BOOT_TIME ))
+else
+  UPTIME_SECS=0
+fi
 
 # ─── Assemble JSON ───────────────────────────────────────────────────────────
 cat <<EOF

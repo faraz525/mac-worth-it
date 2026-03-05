@@ -3,8 +3,10 @@
 const express = require('express');
 const path = require('path');
 const os = require('os');
+const fs = require('fs');
 const { collectMetrics, getLastMetrics } = require('./collector');
 const { compareWithNewMacs } = require('./comparisons');
+const { readHistory, appendEntry, pruneHistory, getHistorySummary, DATA_DIR } = require('./history');
 
 if (os.platform() !== 'darwin') {
   console.error('\x1b[31m✗ mac-worth-it only works on macOS. Sorry!\x1b[0m');
@@ -13,6 +15,7 @@ if (os.platform() !== 'darwin') {
 
 const app = express();
 const PORT = process.env.PORT || 3847;
+const useSudo = process.env.MAC_WORTH_IT_SUDO === '1';
 
 app.use(express.json());
 app.use(express.static(path.join(__dirname, '..', 'public')));
@@ -24,11 +27,26 @@ let isCollecting = false;
 let lastCollectedAt = null;
 const metricsHistory = []; // rolling window for sparklines
 
+const monitorPidFile = path.join(DATA_DIR, 'monitor.pid');
+
+function isMonitorRunning() {
+  try {
+    const pid = parseInt(fs.readFileSync(monitorPidFile, 'utf8').trim(), 10);
+    process.kill(pid, 0);
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
 function processMetrics(raw) {
   const comparison = compareWithNewMacs(raw);
   latestMetrics = raw;
   latestComparison = comparison;
   lastCollectedAt = Date.now();
+
+  // Append to persistent history
+  appendEntry(raw);
 
   // Keep rolling history (max 60 entries for sparklines)
   metricsHistory.push({
@@ -44,7 +62,7 @@ async function triggerCollection() {
   if (isCollecting) return;
   isCollecting = true;
   try {
-    const raw = await collectMetrics();
+    const raw = await collectMetrics({ sudo: useSudo });
     processMetrics(raw);
   } catch (err) {
     console.error('Collection failed:', err.message);
@@ -61,7 +79,7 @@ app.get('/api/metrics', async (req, res) => {
 
   if (!latestMetrics || forceRefresh) {
     try {
-      const raw = await collectMetrics();
+      const raw = await collectMetrics({ sudo: useSudo });
       processMetrics(raw);
     } catch (err) {
       // Try cached
@@ -74,10 +92,15 @@ app.get('/api/metrics', async (req, res) => {
     }
   }
 
+  const historyEntries = readHistory();
+  const historySummary = getHistorySummary(historyEntries);
+
   res.json({
     metrics: latestMetrics,
     comparison: latestComparison,
     history: metricsHistory,
+    historySummary,
+    monitorRunning: isMonitorRunning(),
     collectedAt: lastCollectedAt,
     collecting: isCollecting,
   });
@@ -101,6 +124,31 @@ app.get('/api/status', (req, res) => {
     hasData: !!latestMetrics,
     lastCollectedAt,
   });
+});
+
+// GET /api/history — historical summary + sparkline data
+app.get('/api/history', (req, res) => {
+  const historyDays = parseInt(process.env.HISTORY_DAYS, 10) || 7;
+  pruneHistory(historyDays);
+  const entries = readHistory();
+  const summary = getHistorySummary(entries);
+
+  // Downsample for sparklines (max 120 points)
+  const maxPoints = 120;
+  let sparklineData = entries;
+  if (entries.length > maxPoints) {
+    const step = Math.ceil(entries.length / maxPoints);
+    sparklineData = entries.filter((_, i) => i % step === 0);
+  }
+
+  const sparklines = sparklineData.map(e => ({
+    timestamp: e._recordedAt,
+    cpu: parseFloat(e.cpu?.usedPercent) || 0,
+    memory: parseFloat(e.memory?.pressurePercent) || 0,
+    disk: parseFloat(e.disk?.usedPercent) || 0,
+  }));
+
+  res.json({ summary, sparklines, monitorRunning: isMonitorRunning() });
 });
 
 // ─── Serve SPA ────────────────────────────────────────────────────────────────

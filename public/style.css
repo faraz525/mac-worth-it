@@ -739,7 +739,8 @@ a:hover { text-decoration: underline; }
 }
 
 .hb-row {
-  display: flex;
+  display: grid;
+  grid-template-columns: 72px 1fr 30px;
   align-items: center;
   gap: 10px;
 }
@@ -747,8 +748,6 @@ a:hover { text-decoration: underline; }
 .hb-label {
   font-size: 12px;
   color: var(--text-muted);
-  width: 72px;
-  flex-shrink: 0;
 }
 
 .hb-track {
@@ -769,9 +768,22 @@ a:hover { text-decoration: underline; }
   font-size: 12px;
   font-family: var(--mono);
   color: var(--text-muted);
-  width: 30px;
   text-align: right;
-  flex-shrink: 0;
+}
+
+.hb-history {
+  font-size: 10px;
+  color: var(--text-dim);
+  font-family: var(--mono);
+  grid-column: 2 / 4;
+  padding-left: 82px;
+  margin-top: -4px;
+}
+
+.headroom-chart-wrap {
+  position: relative;
+  height: 200px;
+  max-height: 200px;
 }
 
 /* ─── Comparison Panel ───────────────────────────────────────────────────── */

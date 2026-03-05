@@ -1,4 +1,4 @@
 node_modules/
-data/metrics.json
+data/
 .DS_Store
 *.log
